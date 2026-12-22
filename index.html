@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ماشین‌حساب ATF</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --border: #334155;
+    }
+    * { box-sizing: border-box; font-family: Tahoma, sans-serif; }
+    body {
+      margin: 0;
+      padding: 16px;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .box {
+      max-width: 460px;
+      margin: 0 auto;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    h1 { margin: 0 0 6px; font-size: 18px; }
+    p { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+    label { display: block; font-size: 13px; margin: 10px 0 6px; }
+    input, select, button {
+      width: 100%;
+      padding: 11px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      font-size: 14px;
+    }
+    input, select {
+      background: #0f172a;
+      color: var(--text);
+    }
+    button {
+      margin-top: 14px;
+      background: var(--accent);
+      color: #062033;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+    }
+    .secondary {
+      margin-top: 8px;
+      background: transparent;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .result {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0b1220;
+      border: 1px solid var(--border);
+      font-size: 14px;
+      line-height: 1.8;
+    }
+    .status { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>ماشین‌حساب ATF</h1>
+    <p>تست سریع مینی‌اپ با پشتیبانی از نرخ دستی و تلاش برای دریافت نرخ لحظه‌ای</p>
+
+    <label for="amount">مقدار</label>
+    <input id="amount" type="number" step="any" placeholder="مثلاً 100" value="1" />
+
+    <label for="mode">نوع محاسبه</label>
+    <select id="mode">
+      <option value="usd_to_irt">USD به تومان (نرخ دستی/لحظه‌ای)</option>
+      <option value="irt_to_usd">تومان به USD</option>
+      <option value="multiply">ضرب ساده (مقدار × نرخ)</option>
+    </select>
+
+    <label for="rate">نرخ مرجع (تومان برای هر USD یا ضریب دلخواه)</label>
+    <input id="rate" type="number" step="any" placeholder="مثلاً 70000" value="70000" />
+
+    <button id="calcBtn">محاسبه</button>
+    <button id="fetchBtn" class="secondary">تلاش برای گرفتن نرخ لحظه‌ای (Nobitex)</button>
+
+    <div id="result" class="result">نتیجه اینجا نمایش داده می‌شود.</div>
+    <div id="status" class="status">آماده</div>
+  </div>
+
+  <script>
+    const tg = window.Telegram && window.Telegram.WebApp;
+    if (tg) {
+      tg.ready();
+      tg.expand();
+    }
+
+    const amountEl = document.getElementById("amount");
+    const modeEl = document.getElementById("mode");
+    const rateEl = document.getElementById("rate");
+    const resultEl = document.getElementById("result");
+    const statusEl = document.getElementById("status");
+
+    function formatNum(n) {
+      return Number(n).toLocaleString("fa-IR", { maximumFractionDigits: 4 });
+    }
+
+    function calculate() {
+      const amount = parseFloat(amountEl.value);
+      const rate = parseFloat(rateEl.value);
+      const mode = modeEl.value;
+
+      if (Number.isNaN(amount) || Number.isNaN(rate) || rate === 0) {
+        resultEl.textContent = "لطفاً مقدار و نرخ معتبر وارد کنید.";
+        return;
+      }
+
+      let out = 0;
+      let label = "";
+      if (mode === "usd_to_irt") {
+        out = amount * rate;
+        label = `${formatNum(amount)} USD = ${formatNum(out)} تومان`;
+      } else if (mode === "irt_to_usd") {
+        out = amount / rate;
+        label = `${formatNum(amount)} تومان = ${formatNum(out)} USD`;
+      } else {
+        out = amount * rate;
+        label = `حاصل ضرب: ${formatNum(out)}`;
+      }
+      resultEl.textContent = label;
+    }
+
+    async function fetchNobitexUsdt() {
+      statusEl.textContent = "در حال دریافت نرخ...";
+      try {
+        const res = await fetch("https://api.nobitex.ir/v3/orderbook/USDTIRT");
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const data = await res.json();
+        const lastTrade = parseFloat(data.lastTradePrice);
+        if (!lastTrade) throw new Error("نرخ نامعتبر");
+        const toman = lastTrade / 10; // تبدیل ریال به تومان
+        rateEl.value = Math.round(toman);
+        statusEl.textContent = "نرخ لحظه‌ای نوبیتکس (تومان) اعمال شد.";
+        calculate();
+      } catch (err) {
+        statusEl.textContent = "دریافت خودکار ممکن نشد؛ از نرخ دستی استفاده کنید (" + err.message + ")";
+      }
+    }
+
+    document.getElementById("calcBtn").addEventListener("click", calculate);
+    document.getElementById("fetchBtn").addEventListener("click", fetchNobitexUsdt);
+    calculate();
+  </script>
+</body>
+</html>
